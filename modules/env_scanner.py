@@ -2,6 +2,7 @@
 Environment Variables Scanner for Lambda Security Audit
 Extracts and analyzes Lambda environment variables for exposed secrets
 """
+from modules.redact import redact
 from typing import Dict, List, Any
 import re
 import logging
@@ -155,10 +156,7 @@ class EnvironmentVariableScanner:
     @staticmethod
     def _mask_secret_value(value: str) -> str:
         """Return a redacted representation safe for findings/logs"""
-        if not value:
-            return ''
-        visible = value[:4]
-        return f"{visible}{'*' * max(len(value) - len(visible), 4)}"
+        return redact(value)
 
     def get_summary(self) -> Dict[str, Any]:
         """Get summary of environment variable findings"""

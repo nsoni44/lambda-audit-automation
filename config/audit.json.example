@@ -1,9 +1,7 @@
 {
   "aws": {
     "region": "us-east-1",
-    "access_key_id": "AKIAIOSFODNN7EXAMPLE",
-    "secret_access_key": "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY",
-    "account_id": "123456789012"
+    "profile": "my-audit-profile"
   },
   "audit": {
     "scan_for_secrets": true,

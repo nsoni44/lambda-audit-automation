@@ -33,20 +33,10 @@ pip install --upgrade pip > /dev/null
 pip install -r requirements.txt > /dev/null
 echo "✅ Dependencies installed"
 
-# Check if credentials.json exists
-if [ ! -f "config/credentials.json" ]; then
+# AWS access comes from your usual credential chain (profile, SSO, environment or role)
+if [ $# -eq 0 ]; then
     echo ""
-    echo "⚠️  credentials.json not found!"
-    echo "Creating from example template..."
-    cp config/credentials.json.example config/credentials.json
-    echo ""
-    echo "📝 Please edit config/credentials.json with your AWS credentials:"
-    echo "   - region: AWS region (e.g., us-east-1)"
-    echo "   - access_key_id: Your AWS access key"
-    echo "   - secret_access_key: Your AWS secret key"
-    echo ""
-    echo "Then run: python main.py"
-    exit 0
+    echo "Tip: pass options through, for example: ./run_audit.sh --profile audit --region us-east-1"
 fi
 
 echo ""

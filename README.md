@@ -1,326 +1,109 @@
 # Lambda Security Audit Automation
 
-Comprehensive security audit tool for AWS Lambda functions. Automatically scans all Lambda functions in your account for secrets, vulnerabilities, IAM misconfigurations, and dangerous permissions.
+Read-only security audit for AWS Lambda functions. It checks every function in a region for exposed secrets, risky code patterns, over-permissive IAM roles and public access, and writes JSON, CSV and HTML reports.
 
-**Similar to CloudFox but specifically built for Lambda security audits.**
+## Sample findings (fictional data)
 
-## ✅ What It Audits
+| Severity | Type | Example |
+|---|---|---|
+| CRITICAL | Secret in code | `handler.py` contains a hardcoded AWS key (shown masked) |
+| CRITICAL | Environment variable | `DB_PASSWORD` stored in plain text |
+| CRITICAL | Public access | Resource policy allows any principal |
+| HIGH | IAM | Execution role allows `s3:*` on `*` |
+| HIGH | Code pattern | Possible command injection via `os.system` |
 
-| Category | Detection |
-|----------|-----------|
-| **🔐 Secrets** | Hardcoded AWS keys, API keys, passwords, tokens in code & environment variables |
-| **⚠️ Vulnerabilities** | SQL injection, command injection, hardcoded configs, debug mode enabled |
-| **🚨 IAM Issues** | Overprivileged roles, s3:*, iam:*, wildcard permissions, wildcard resources |
-| **🌐 Public Access** | Publicly accessible Lambda functions, unauthenticated endpoints |
-| **📊 Environment Variables** | Exposed secrets in Lambda environment variables (NEW!) |
+Full HTML example: [docs/sample/sample-report.html](docs/sample/sample-report.html) (download and open in a browser).
 
-## 📊 Reporting
+## What it checks
 
-- **JSON**: Full technical details for integration & automation
-- **CSV**: Spreadsheet format for analysis & tracking
-- **HTML**: Visual report for presentations & compliance
+| Area | Checks |
+|---|---|
+| Secrets | Hardcoded keys, passwords and tokens in function code and environment variables |
+| Code | Patterns that suggest SQL or command injection, insecure deserialization, weak cryptography |
+| IAM | Over-permissive execution roles, wildcard actions and resources |
+| Exposure | Resource policies that allow any principal |
 
-## 📁 Project Structure
+Findings are pattern-based. Review them before acting: expect some false positives, and do not treat a clean report as proof of security. Function URLs and policy conditions are not evaluated yet.
 
-```
-lambda_audit_automation/
-├── config/
-│   ├── credentials.json.example    # Template (COPY THIS)
-│   ├── credentials.json            # Your AWS credentials (ignored by git)
-│   └── config.py                   # Configuration loader
-│
-├── modules/
-│   ├── aws_client.py              # AWS boto3 wrapper
-│   ├── scanner.py                 # Code vulnerability scanner
-│   ├── iam_analyzer.py            # IAM policy analyzer
-│   ├── env_scanner.py             # Environment variable scanner (NEW!)
-│   ├── findings.py                # Findings storage & reporting
-│   └── __init__.py
-│
-├── findings/                       # Generated reports
-│   └── archive/                    # Old reports
-│
-├── main.py                        # Main audit orchestrator
-├── requirements.txt               # Python dependencies
-├── .gitignore                     # Prevents credential leakage
-├── README.md                      # This file
-└── QUICKSTART.md                  # Setup guide
-```
+## Quick start
 
-## 🚀 Quick Start (5 minutes)
-
-### Step 1: Setup
 ```bash
-# Create virtual environment
-python3 -m venv venv
-source venv/bin/activate            # Windows: venv\Scripts\activate
-
-# Install dependencies
+python3 -m venv venv && source venv/bin/activate
 pip install -r requirements.txt
 
-# Copy credentials template
-cp config/credentials.json.example config/credentials.json
+python3 main.py --profile my-audit-profile --region us-east-1
 ```
 
-### Step 2: Configure AWS Credentials
-```bash
-# Edit with your AWS credentials
-nano config/credentials.json
-```
+Requires Python 3.10 or newer.
 
-**Minimal IAM permissions required:**
+## AWS authentication
+
+The tool uses the standard AWS credential chain. **Do not put access keys in files.**
+
+| Method | Command |
+|---|---|
+| Named profile or IAM Identity Center (SSO) | `python3 main.py --profile audit` |
+| Environment variables | `AWS_PROFILE=audit AWS_REGION=eu-west-1 python3 main.py` |
+| Assume a role (recommended for client accounts) | `python3 main.py --profile base --role-arn arn:aws:iam::123456789012:role/LambdaAudit --external-id YOUR-ID` |
+| Instance or container role | `python3 main.py --region us-east-1` |
+
+### Minimum IAM policy
+
 ```json
 {
-  "Effect": "Allow",
-  "Action": [
-    "lambda:GetFunction",
-    "lambda:ListFunctions",
-    "lambda:GetPolicy",
-    "iam:GetRole",
-    "iam:ListRolePolicies",
-    "iam:GetRolePolicy",
-    "iam:ListAttachedRolePolicies"
-  ],
-  "Resource": "*"
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": [
+        "lambda:ListFunctions",
+        "lambda:GetFunction",
+        "lambda:GetPolicy",
+        "iam:GetRole",
+        "iam:ListRolePolicies",
+        "iam:GetRolePolicy",
+        "iam:ListAttachedRolePolicies"
+      ],
+      "Resource": "*"
+    }
+  ]
 }
 ```
 
-### Step 3: Run Audit
-```bash
-# Audit all Lambda functions
-python3 main.py
+No S3 permission is needed: function code is downloaded through the temporary URL returned by `lambda:GetFunction`. To assume a role, the caller also needs `sts:AssumeRole` on that role.
 
-# Or audit specific function
-python3 main.py config/credentials.json my-function-name
-```
+## Options
 
-## 📊 Reports
-
-Reports are automatically generated in `findings/` directory:
-
-1. **audit_findings_*.json** - Full technical details
-2. **audit_findings_*.csv** - Spreadsheet format
-3. **audit_report_*.html** - Visual HTML report
-
-Old reports are automatically archived in `findings/archive/`
-
-### Sample Output
-
-```
-============================================================
-LAMBDA SECURITY AUDIT
-============================================================
-
-========================================
-Auditing: my-lambda-function
-========================================
-
-STEP 1: Scanning code for secrets...
-Downloading Lambda function code...
-Scanning for secrets...
-⚠️  Found 2 potential security issues in code
-
-STEP 2: Analyzing IAM role and permissions...
-Fetching policies for role: lambda-execution-role
-⚠️  Found 3 IAM permission issues
-
-STEP 3: Checking public access...
-
-==================================================
-AUDIT FINDINGS SUMMARY
-==================================================
-Total Findings: 5
-
-By Severity:
-  HIGH: 3
-  MEDIUM: 2
-
-By Type:
-  OVERPRIVILEGED: 2
-  SECRET: 2
-  WILDCARD_RESOURCE: 1
-
-⚠️  CRITICAL FINDINGS: 3
-  - SECRET: Potential AWS Key found
-  - OVERPRIVILEGED: High-risk permission: s3:*
-  - WILDCARD_RESOURCE: Wildcard resource (*)
-==================================================
-
-📊 Reports saved to: findings/
-   - audit_findings_20240214_120530.json
-   - audit_findings_20240214_120530.csv
-   - audit_report_20240214_120530.html
-```
+| Option | Meaning |
+|---|---|
+| `--function NAME` | Audit one function |
+| `--profile`, `--region` | AWS profile and region |
+| `--role-arn`, `--external-id` | Assume a role before auditing |
+| `--config FILE` | Optional settings file, see `config/audit.json.example` |
+| `--output-dir DIR` | Report directory (default `findings/`) |
 
 ## Reports
 
-Audit generates three types of reports in the `findings/` directory:
+Each run writes `audit_findings_<time>.json`, `audit_findings_<time>.csv` and `audit_report_<time>.html`. Detected secrets are masked. Reports still describe your weaknesses, so keep them private.
 
-### 1. JSON Report (`audit_findings_*.json`)
-Complete findings with all details. Suitable for programmatic processing.
+## Fixing common findings
 
-### 2. CSV Report (`audit_findings_*.csv`)
-Tabular format for Excel/spreadsheet analysis.
+- **Hardcoded secret:** move it to AWS Secrets Manager or SSM Parameter Store, then rotate it.
+- **Over-permissive role:** replace `s3:*` on `*` with the specific actions and ARNs the function needs.
+- **Public function:** remove the wildcard principal, or put the function behind an authenticated API.
 
-### 3. HTML Report (`audit_report_*.html`)
-Formatted visual report for presentations.
+## Development
 
-## AWS Credentials Security
-
-⚠️ **Important Security Notes:**
-
-1. **Never** commit `config/credentials.json` to version control
-2. Add `config/credentials.json` to `.gitignore`:
-   ```
-   config/credentials.json
-   ```
-
-3. Use IAM credentials with **minimum required permissions**:
-   ```json
-   {
-       "Version": "2012-10-17",
-       "Statement": [
-           {
-               "Effect": "Allow",
-               "Action": [
-                   "lambda:GetFunction",
-                   "lambda:ListFunctions",
-                   "lambda:GetPolicy",
-                   "iam:GetRole",
-                   "iam:ListRolePolicies",
-                   "iam:GetRolePolicy",
-                   "iam:ListAttachedRolePolicies"
-               ],
-               "Resource": "*"
-           }
-       ]
-   }
-   ```
-
-4. Consider using AWS temporary credentials (STS)
-
-## Optional Tools
-
-### Install truffleHog for Enhanced Secret Detection
 ```bash
-pip install truffleHog
-
-# or
-brew install truffleHog  # macOS
+python3 -m unittest discover -s tests -v
 ```
 
-Then enable in `credentials.json`:
-```json
-{
-  "audit": {
-    "scan_for_secrets": true
-  }
-}
-```
+## Authorized use only
 
-## Troubleshooting
-
-### `Configuration file not found`
-- Copy `config/credentials.json.example` to `config/credentials.json`
-- Fill in your AWS credentials
-
-### `Failed to initialize AWS client`
-- Check AWS credentials in `config/credentials.json`
-- Verify IAM permissions
-- Verify AWS region is correct
-
-### `Failed to download Lambda code`
-- Check Lambda execution IAM role has S3 access
-- Verify Lambda code exists and is not too large (>50MB)
-
-### `No Lambda functions found`
-- Verify AWS region in config matches where functions exist
-- Check IAM credentials have `lambda:ListFunctions` permission
-
-## Audit Workflow
-
-The audit follows this attack path flowchart:
-
-```
-1. Configure AWS Credentials (from JSON)
-   ↓
-2. List Lambda Functions (aws lambda list-functions)
-   ↓
-3. For each function:
-   ├─ Download Code (GetFunction/S3)
-   ├─ Extract & Scan for Secrets
-   ├─ Analyze IAM Role & Policies
-   └─ Check Public Access
-   ↓
-4. Document Findings
-   ├─ JSON Report
-   ├─ CSV Report
-   └─ HTML Report
-   ↓
-5. Recommend Remediation
-```
-
-## Remediation Examples
-
-### Issue: Hardcoded Secrets
-```python
-# ❌ BAD
-AWS_KEY = "AKIAIOSFODNN7EXAMPLE"
-db_password = "password123"
-
-# ✅ GOOD
-import os
-AWS_KEY = os.getenv('AWS_KEY')
-db_password = os.getenv('DB_PASSWORD')
-```
-
-### Issue: Overprivileged IAM Role
-```json
-// ❌ BAD - Too permissive
-{
-  "Effect": "Allow",
-  "Action": "s3:*",
-  "Resource": "*"
-}
-
-// ✅ GOOD - Least privilege
-{
-  "Effect": "Allow",
-  "Action": [
-    "s3:GetObject",
-    "s3:PutObject"
-  ],
-  "Resource": "arn:aws:s3:::my-bucket/lambda-data/*"
-}
-```
-
-### Issue: Public Access
-```python
-# Remove public access from Lambda policy
-# Use API Gateway with IAM authentication instead
-# Or restrict Principal to specific AWS accounts
-```
-
-## Contributing
-
-Feel free to extend this tool with:
-- Additional secret patterns
-- More vulnerability detections
-- DynamoDB findings storage
-- Slack/email notifications
-- CloudWatch integration
+Run this only against AWS accounts you own or have written permission to assess.
 
 ## License
 
-MIT License - See LICENSE file
+MIT, see [LICENSE](LICENSE). Security reports: see [SECURITY.md](SECURITY.md).
 
-## Support
-
-For issues, suggestions, or improvements:
-1. Check the Troubleshooting section
-2. Review AWS IAM permissions
-3. Check application logs for detailed error messages
-
----
-
-**Happy auditing! 🔐**
+Need a full cloud security audit? See [svetris.com](https://svetris.com).

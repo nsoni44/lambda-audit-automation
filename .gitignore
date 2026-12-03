@@ -53,3 +53,7 @@ temp/
 .pytest_cache/
 .coverage
 htmlcov/
+
+# Local audit settings and generated reports
+config/audit.json
+findings/

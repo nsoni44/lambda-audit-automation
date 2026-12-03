@@ -2,6 +2,7 @@
 Main orchestrator for Lambda Security Audit Automation
 Coordinates the entire audit workflow
 """
+import argparse
 import os
 import sys
 import tempfile
@@ -28,21 +29,31 @@ logger = logging.getLogger(__name__)
 class AuditOrchestrator:
     """Orchestrates the complete Lambda security audit workflow"""
     
-    def __init__(self, config_path: str = None):
+    def __init__(self, config_path: str = None, profile: str = None,
+                 region: str = None, role_arn: str = None,
+                 external_id: str = None, output_dir: str = "findings"):
         """
         Initialize audit orchestrator
-        
+
         Args:
-            config_path: Path to credentials.json file
+            config_path: Optional JSON settings file
+            profile: AWS profile name
+            region: AWS region
+            role_arn: Role to assume for the audit
+            external_id: External ID for the role
+            output_dir: Where reports are written
         """
         try:
             self.config_manager = ConfigManager(config_path)
             aws_config = self.config_manager.get_aws_config()
-            
+
             self.aws_client = AWSClient(
-                region=aws_config['region'],
-                access_key=aws_config['access_key_id'],
-                secret_key=aws_config['secret_access_key']
+                region=region or aws_config.get('region'),
+                profile=profile or aws_config.get('profile'),
+                role_arn=role_arn or aws_config.get('role_arn'),
+                external_id=external_id or aws_config.get('external_id'),
+                access_key=aws_config.get('access_key_id'),
+                secret_key=aws_config.get('secret_access_key')
             )
             
             tool_config = self.config_manager.get_tool_config()
@@ -53,7 +64,7 @@ class AuditOrchestrator:
             
             self.iam_analyzer = IAMAnalyzer()
             self.env_scanner = EnvironmentVariableScanner()
-            self.findings_manager = FindingsManager()
+            self.findings_manager = FindingsManager(output_dir)
             self.audit_config = self.config_manager.get_audit_config()
             
             logger.info("Audit Orchestrator initialized successfully")
@@ -303,31 +314,47 @@ class AuditOrchestrator:
         csv_report = self.findings_manager.save_csv_report()
         html_report = self.findings_manager.export_html_report()
         
-        logger.info(f"Reports saved to findings/ directory:")
+        logger.info(f"Reports saved to {self.findings_manager.findings_dir}/:")
         logger.info(f"  - JSON: {Path(json_report).name}")
         logger.info(f"  - CSV:  {Path(csv_report).name}")
         logger.info(f"  - HTML: {Path(html_report).name}")
         
-        print(f"\n📊 Reports saved to: findings/")
+        print(f"\n📊 Reports saved to: {self.findings_manager.findings_dir}/")
         print(f"   - {Path(json_report).name}")
         print(f"   - {Path(csv_report).name}")
         print(f"   - {Path(html_report).name}")
 
 
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(
+        description="Security audit for AWS Lambda functions (read-only)."
+    )
+    parser.add_argument("config_file", nargs="?", help="optional JSON settings file")
+    parser.add_argument("function_name", nargs="?", help="audit only this function")
+    parser.add_argument("--config", help="optional JSON settings file")
+    parser.add_argument("--function", help="audit only this function")
+    parser.add_argument("--profile", help="AWS profile (works with SSO)")
+    parser.add_argument("--region", help="AWS region")
+    parser.add_argument("--role-arn", help="IAM role to assume for the audit")
+    parser.add_argument("--external-id", help="external ID required by the role")
+    parser.add_argument("--output-dir", default="findings", help="report directory")
+    return parser.parse_args(argv)
+
+
 def main():
     """Main entry point"""
-    # Check command line arguments
-    config_path = None
-    function_name = None
-    
-    if len(sys.argv) > 1:
-        config_path = sys.argv[1]
-    
-    if len(sys.argv) > 2:
-        function_name = sys.argv[2]
-    
+    args = parse_args()
+    function_name = args.function or args.function_name
+
     try:
-        orchestrator = AuditOrchestrator(config_path)
+        orchestrator = AuditOrchestrator(
+            args.config or args.config_file,
+            profile=args.profile,
+            region=args.region,
+            role_arn=args.role_arn,
+            external_id=args.external_id,
+            output_dir=args.output_dir,
+        )
         results = orchestrator.run_full_audit(function_name)
         
         if results['errors']:
