@@ -18,40 +18,57 @@ class AWSClientError(Exception):
 class AWSClient:
     """Wrapper around boto3 clients for Lambda audit operations"""
     
-    def __init__(self, region: str, access_key: str, secret_key: str):
+    def __init__(self, region: Optional[str] = None, profile: Optional[str] = None,
+                 role_arn: Optional[str] = None, external_id: Optional[str] = None,
+                 access_key: Optional[str] = None, secret_key: Optional[str] = None):
         """
-        Initialize AWS client
-        
+        Initialize AWS clients using the standard AWS credential chain
+
         Args:
-            region: AWS region
-            access_key: AWS access key ID
-            secret_key: AWS secret access key
+            region: AWS region (falls back to the profile or environment)
+            profile: Named AWS profile, including SSO profiles
+            role_arn: Role to assume with STS before auditing
+            external_id: External ID required by the role, if any
+            access_key: Deprecated static access key from a config file
+            secret_key: Deprecated static secret key from a config file
         """
         try:
-            self.lambda_client = boto3.client(
-                'lambda',
+            session = boto3.Session(
+                profile_name=profile,
                 region_name=region,
                 aws_access_key_id=access_key,
-                aws_secret_access_key=secret_key
+                aws_secret_access_key=secret_key,
             )
-            
-            self.iam_client = boto3.client(
-                'iam',
-                aws_access_key_id=access_key,
-                aws_secret_access_key=secret_key
-            )
-            
-            self.s3_client = boto3.client(
-                's3',
-                region_name=region,
-                aws_access_key_id=access_key,
-                aws_secret_access_key=secret_key
-            )
-            
+            region = region or session.region_name
+            if not region:
+                raise AWSClientError(
+                    "No AWS region set. Use --region, AWS_REGION or a profile with a region."
+                )
+            if role_arn:
+                session = self._assume_role(session, role_arn, external_id, region)
+
+            self.lambda_client = session.client('lambda', region_name=region)
+            self.iam_client = session.client('iam', region_name=region)
             self.region = region
+        except AWSClientError:
+            raise
         except Exception as e:
             raise AWSClientError(f"Failed to initialize AWS client: {e}")
-    
+
+    @staticmethod
+    def _assume_role(session, role_arn: str, external_id: Optional[str], region: str):
+        """Return a session that uses short-lived credentials for role_arn"""
+        params = {'RoleArn': role_arn, 'RoleSessionName': 'lambda-security-audit'}
+        if external_id:
+            params['ExternalId'] = external_id
+        creds = session.client('sts', region_name=region).assume_role(**params)['Credentials']
+        return boto3.Session(
+            aws_access_key_id=creds['AccessKeyId'],
+            aws_secret_access_key=creds['SecretAccessKey'],
+            aws_session_token=creds['SessionToken'],
+            region_name=region,
+        )
+
     def list_lambda_functions(self) -> List[Dict[str, Any]]:
         """
         List all Lambda functions in the region
@@ -110,7 +127,7 @@ class AWSClient:
             
             # Download from S3
             import requests
-            response = requests.get(code_location)
+            response = requests.get(code_location, timeout=60)
             response.raise_for_status()
             
             return response.content
@@ -223,13 +240,16 @@ class AWSClient:
                     principal = statement.get('Principal', {})
                     
                     # Check for wildcard principal
-                    if principal == '*' or principal.get('Service') == '*':
+                    if principal == '*':
                         return True
-                    
+
                     if isinstance(principal, dict):
-                        if principal.get('AWS') == '*':
-                            return True
-            
+                        for key in ('AWS', 'Service'):
+                            value = principal.get(key)
+                            values = value if isinstance(value, list) else [value]
+                            if '*' in values:
+                                return True
+
             return False
         except Exception as e:
             logger.error(f"Error checking public access: {e}")

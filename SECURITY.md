@@ -1,21 +1,19 @@
 # Security Policy
 
-## Supported Versions
+## Supported versions
 
-Use this section to tell people about which versions of your project are
-currently being supported with security updates.
+Only the latest commit on `main` is supported.
 
-| Version | Supported          |
-| ------- | ------------------ |
-| 5.1.x   | :white_check_mark: |
-| 5.0.x   | :x:                |
-| 4.0.x   | :white_check_mark: |
-| < 4.0   | :x:                |
+## Reporting a vulnerability
 
-## Reporting a Vulnerability
+Please report privately through GitHub: **Security tab, then "Report a vulnerability"**.
+If that is unavailable, use the contact form at https://svetris.com/contact.
+Do not open a public issue with exploit details, and never include real credentials.
 
-Use this section to tell people how to report a vulnerability.
+You can expect an acknowledgement within 7 days.
 
-Tell them where to go, how often they can expect to get an update on a
-reported vulnerability, what to expect if the vulnerability is accepted or
-declined, etc.
+## Handling audit output
+
+- Reports describe weaknesses in your account. Store them like sensitive documents.
+- Detected secrets are masked in reports, but file names and resource names are not.
+- Rotate any secret the tool finds, even if the report only shows a masked value.

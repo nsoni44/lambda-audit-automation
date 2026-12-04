@@ -2,6 +2,7 @@
 Security scanner module for Lambda code
 Detects secrets, hardcoded credentials, and common vulnerabilities
 """
+from modules.redact import redact
 import re
 import os
 import subprocess
@@ -133,7 +134,7 @@ class SecurityScanner:
                                     'file': rel_path,
                                     'line': line_num,
                                     'message': f"Potential {secret_type} found",
-                                    'match': match.group()[:50]  # First 50 chars
+                                    'match': redact(match.group())  # never store the secret itself
                                 })
                 except Exception as e:
                     logger.warning(f"Error scanning {file_path}: {e}")
@@ -220,51 +221,6 @@ class SecurityScanner:
                                     })
                     except Exception as e:
                         logger.warning(f"Error scanning {file_path}: {e}")
-    
-    def scan_with_trufflehog(self, code_path: str, 
-                            entropy_threshold: float = 3.0) -> List[Dict[str, Any]]:
-        """
-        Scan with truffleHog for secrets (requires installation)
-        
-        Args:
-            code_path: Path to scan
-            entropy_threshold: Entropy threshold for truffleHog
-            
-        Returns:
-            List of findings from truffleHog
-        """
-        findings = []
-        
-        try:
-            result = subprocess.run(
-                ['trufflehog', 'filesystem', code_path, 
-                 '--json', '--entropy'],
-                capture_output=True,
-                text=True,
-                timeout=self.timeout
-            )
-            
-            if result.returncode == 0 and result.stdout:
-                for line in result.stdout.split('\n'):
-                    if line.strip():
-                        try:
-                            finding = json.loads(line)
-                            findings.append({
-                                'type': 'SECRET',
-                                'severity': 'CRITICAL',
-                                'tool': 'truffleHog',
-                                'finding': finding
-                            })
-                        except json.JSONDecodeError:
-                            pass
-        except FileNotFoundError:
-            logger.warning("truffleHog not installed. Skipping truffleHog scan.")
-        except subprocess.TimeoutExpired:
-            logger.error("truffleHog scan timed out")
-        except Exception as e:
-            logger.warning(f"Error running truffleHog: {e}")
-        
-        return findings
     
     @staticmethod
     def _is_binary_file(file_path: str) -> bool:

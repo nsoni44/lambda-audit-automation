@@ -4,6 +4,7 @@ Stores and manages audit findings
 """
 import json
 import csv
+import html
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Any, Optional
@@ -105,11 +106,18 @@ class FindingsManager:
             writer = csv.DictWriter(f, fieldnames=fieldnames)
             writer.writeheader()
             for finding in findings_to_save:
-                writer.writerow(finding)
+                writer.writerow({k: self._csv_safe(v) for k, v in finding.items()})
         
         logger.info(f"Saved CSV findings to {filepath}")
         return str(filepath)
     
+    @staticmethod
+    def _csv_safe(value: Any) -> Any:
+        """Stop spreadsheet apps from running scanned text as a formula"""
+        if isinstance(value, str) and value.startswith(('=', '+', '-', '@', '\t', '\r')):
+            return "'" + value
+        return value
+
     def get_summary(self) -> Dict[str, Any]:
         """
         Get summary of findings
@@ -257,17 +265,19 @@ class FindingsManager:
         """
         
         for finding in findings_to_save:
-            severity = finding.get('severity', 'UNKNOWN')
+            cell = {k: html.escape(str(finding.get(k, '')))
+                    for k in ('type', 'message', 'source', 'function')}
+            severity = html.escape(str(finding.get('severity', 'UNKNOWN')))
             html_content += f"""
                 <tr>
-                    <td>{finding.get('type', '')}</td>
+                    <td>{cell['type']}</td>
                     <td><span class="severity {severity}">{severity}</span></td>
-                    <td>{finding.get('message', '')}</td>
-                    <td>{finding.get('source', '')}</td>
-                    <td>{finding.get('function', '')}</td>
+                    <td>{cell['message']}</td>
+                    <td>{cell['source']}</td>
+                    <td>{cell['function']}</td>
                 </tr>
             """
-        
+
         html_content += """
             </table>
         </body>
